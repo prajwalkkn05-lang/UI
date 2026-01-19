@@ -19,7 +19,7 @@ import { useAuth } from "../context/AuthContext";
 
 const Navbar: React.FC = () => {
   const navigate = useNavigate();
-  const { user, logout, isAuthenticated, isAdmin } = useAuth();
+const { user, logout, isAuthenticated, isAdmin, isSuperAdmin } = useAuth();
   const [anchorElNav, setAnchorElNav] = useState<null | HTMLElement>(null);
   const [anchorElUser, setAnchorElUser] = useState<null | HTMLElement>(null);
 
@@ -49,17 +49,24 @@ const Navbar: React.FC = () => {
     navigate("/login");
     handleCloseUserMenu();
   };
+  
+const pages = isAuthenticated
+  ? [
+      { label: "Events", path: "/events" },
 
-  const pages = isAuthenticated
-    ? [
-        { label: "Events", path: "/events" },
-        // { label: "My Registrations", path: "/my-registrations" },
-        // ...(isAdmin ? [{ label: "Colleges", path: "/colleges" }] : []),
-        ...(!isAdmin
+      // Student only
+      ...(!isAdmin && !isSuperAdmin
         ? [{ label: "My Registrations", path: "/my-registrations" }]
         : []),
-      ]
-    : [];
+
+      // SUPER ADMIN ONLY
+      ...(isSuperAdmin
+        ? [{ label: "Users", path: "/admin/users" }]
+        : []),
+    ]
+  : [];
+
+
 
   return (
     <AppBar position="static">

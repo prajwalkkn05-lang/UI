@@ -7,14 +7,20 @@ export interface User {
   // college_id: number;
   roll_number: string;
   branch: string;
-  year: number;
+  year_of_study: number;
   is_admin: boolean;
+  is_super_admin: boolean;
+  is_active: boolean; // ✅ REQUIRED
+  created_at?: string;
 }
 
 export interface Event {
+  image_url?: string;
   id: number;
   title: string;
   description: string;
+  category: string;   // ✅ ADD
+  club?: string;
   venue: string;
   start_time: string;
   end_time: string;
@@ -51,6 +57,7 @@ export interface SignupRequest {
 }
 
 export interface AuthResponse {
+  token: string;
   access_token: string;
   token_type: string;
 }
@@ -58,6 +65,8 @@ export interface AuthResponse {
 export interface EventFormData {
   title: string;
   description: string;
+  category: string;   // ✅ ADD
+  club?: string; 
   venue: string;
   start_time: string;
   end_time: string;

@@ -7,7 +7,6 @@ import {
   Button,
   Alert,
   Chip,
-  Grid,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -15,143 +14,223 @@ import {
   List,
   ListItem,
   ListItemText,
+  Stack,
 } from "@mui/material";
+import { Grid } from "@mui/material";
+import {
+  PieChart,
+  Pie,
+  Cell,
+  Tooltip,
+  ResponsiveContainer,
+    LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  BarChart,
+  Bar,
+} from "recharts";
 import EventIcon from "@mui/icons-material/Event";
 import LocationOnIcon from "@mui/icons-material/LocationOn";
 import PeopleIcon from "@mui/icons-material/People";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import { useParams, useNavigate } from "react-router-dom";
-import { Event, Registration } from "../types";
+import { Event } from "../types";
 import { eventService } from "../services/eventService";
 import { registrationService } from "../services/registrationService";
 import { useAuth } from "../context/AuthContext";
 import CreateEventModal from "../components/CreateEventModal";
 
 const EventDetails: React.FC = () => {
+  const { user, isAdmin } = useAuth();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
+
   const [event, setEvent] = useState<Event | null>(null);
-  const [registrations, setRegistrations] = useState<Registration[]>([]);
+  const [registrations, setRegistrations] = useState<any[]>([]);
+  const [eventAnalytics, setEventAnalytics] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isRegistered, setIsRegistered] = useState(false);
   const [showRegistrations, setShowRegistrations] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
-  const [eventToEdit, setEventToEdit] = useState<Event | null>(null);
+  const [timelineData, setTimelineData] = useState<any[]>([]);
+const [yearData, setYearData] = useState<any[]>([]);
 
+  /* =========================
+     FETCH EVENT
+  ========================= */
   const fetchEventDetails = async () => {
     if (!id) return;
-
     try {
       setLoading(true);
-      const data = await eventService.getEventById(parseInt(id));
+      const data = await eventService.getEventById(Number(id));
       setEvent(data);
-      setError("");
-    } catch (err: any) {
+    } catch {
       setError("Failed to load event details");
     } finally {
       setLoading(false);
     }
   };
 
-  const fetchRegistrations = async () => {
+  /* =========================
+     CHECK USER REGISTRATION
+  ========================= */
+  const checkMyRegistration = async () => {
     if (!id) return;
-
     try {
       const myRegs = await registrationService.getMyRegistrations();
-      const isReg = myRegs.some((reg) => reg.event_id === parseInt(id));
-      setIsRegistered(isReg);
-
-      if (isAdmin) {
-        const regs = await registrationService.getEventRegistrations(
-          parseInt(id)
-        );
-        setRegistrations(regs);
-      }
-    } catch (err) {
-      console.error("Failed to fetch registrations", err);
+      setIsRegistered(myRegs.some((r) => r.event_id === Number(id)));
+    } catch {
+      console.error("Failed to check registration");
     }
   };
 
-  useEffect(() => {
-    fetchEventDetails();
-    fetchRegistrations();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  /* =========================
+     LOAD EVENT REGISTRATIONS
+  ========================= */
+  const loadRegistrations = async () => {
+    if (!id) return;
+    try {
+      const regs = await registrationService.getEventRegistrations(Number(id));
+      setRegistrations(regs);
+      setShowRegistrations(true);
+    } catch {
+      setError("Failed to load registrations");
+    }
+  };
 
-  const handleRegister = async () => {
+  /* =========================
+     LOAD EVENT ANALYTICS
+  ========================= */
+  const loadEventAnalytics = async () => {
     if (!id) return;
 
     try {
-      await registrationService.registerForEvent(parseInt(id));
-      setSuccess("Successfully registered for the event!");
-      setIsRegistered(true);
+      const response = await fetch(
+        `http://localhost:8000/analytics/event/${id}`,
+        {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("token")}`,
+          },
+        }
+      );
+
+      if (!response.ok) throw new Error("Analytics fetch failed");
+
+      const data = await response.json();
+      const formatted = data.labels.map((label: string, i: number) => ({
+        name: label,
+        value: data.values[i],
+      }));
+
+      setEventAnalytics(formatted);
+    } catch (err) {
+      console.error("Analytics error", err);
+    }
+  };
+
+  const loadRegistrationsOverTime = async () => {
+  if (!id) return;
+
+  const res = await fetch(
+    `http://localhost:8000/analytics/event/${id}/registrations-over-time`,
+    {
+      headers: {
+        Authorization: `Bearer ${localStorage.getItem("token")}`,
+      },
+    }
+  );
+
+  const data = await res.json();
+  setTimelineData(data);
+};
+
+const loadRegistrationsByYear = async () => {
+  if (!id) return;
+
+  const res = await fetch(
+    `http://localhost:8000/analytics/event/${id}/registrations-by-year`,
+    {
+      headers: {
+        Authorization: `Bearer ${localStorage.getItem("token")}`,
+      },
+    }
+  );
+
+  const data = await res.json();
+  setYearData(data);
+};
+
+
+  /* =========================
+     ACTIONS
+  ========================= */
+  const handleRegister = async () => {
+    if (!id) return;
+    try {
+      await registrationService.registerForEvent(Number(id));
+      setSuccess("Successfully registered!");
       fetchEventDetails();
-      fetchRegistrations();
+      checkMyRegistration();
+      loadEventAnalytics(); // refresh chart
     } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to register for event");
+      setError(err.response?.data?.detail || "Registration failed");
     }
   };
 
   const handleUnregister = async () => {
     if (!id) return;
-
     try {
-      await registrationService.unregisterFromEvent(parseInt(id));
-      setSuccess("Successfully unregistered from the event!");
-      setIsRegistered(false);
+      await registrationService.unregisterFromEvent(Number(id));
+      setSuccess("Successfully unregistered!");
       fetchEventDetails();
-      fetchRegistrations();
+      checkMyRegistration();
+      loadEventAnalytics();
     } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to unregister from event");
+      setError(err.response?.data?.detail || "Unregistration failed");
     }
   };
 
   const handleDeleteEvent = async () => {
-    if (!id || !window.confirm("Are you sure you want to delete this event?"))
-      return;
-
+    if (!id || !window.confirm("Delete this event?")) return;
     try {
-      await eventService.deleteEvent(parseInt(id));
+      await eventService.deleteEvent(Number(id));
       navigate("/events");
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to delete event");
+    } catch {
+      setError("Failed to delete event");
     }
   };
 
-  const formatDateTime = (dateString: string) => {
-    return new Date(dateString).toLocaleString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-  
   const handleExportRegistrations = async () => {
-  if (!id) return;
+    if (!id) return;
+    try {
+      const blob =
+        await registrationService.exportEventRegistrations(Number(id));
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${event?.title}_registrations.xlsx`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      setError("Export failed");
+    }
+  };
 
-  try {
-    const blob = await registrationService.exportEventRegistrations(
-      parseInt(id)
-    );
-
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${event?.title || "event"}_registrations.xlsx`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
-  } catch (err) {
-    setError("Failed to export registrations");
-  }
-};
+  useEffect(() => {
+    fetchEventDetails();
+    checkMyRegistration();
+    if (isAdmin) {
+      loadEventAnalytics(); // ✅ ACTUALLY CALLED
+       loadRegistrationsOverTime();   // line
+    loadRegistrationsByYear();     
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   if (loading) {
     return (
@@ -168,154 +247,220 @@ const EventDetails: React.FC = () => {
       </Container>
     );
   }
+  <img src={event.image_url} alt={event.title} width="100%" style={{ borderRadius: "8px" }} />
 
-  const isFull = (event.registered_count || 0) >= event.capacity;
+  // ✅ ADMIN ACCESS (analytics visible to all admins)
+  const canEdit = user?.is_admin || user?.is_super_admin;
+  const isFull =
+    (event.registered_count || 0) >= event.capacity;
 
   return (
+    
     <Container sx={{ mt: 4, mb: 4 }}>
-      <Paper elevation={3} sx={{ p: 4 }}>
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            mb: 3,
-          }}
-        >
-          <Typography variant="h4" component="h1">
-            {event.title}
-          </Typography>
-          {isAdmin && (
-            <Box sx={{ display: "flex", gap: 2 }}>
+      <Paper sx={{ p: 4 }}>
+        <Typography variant="h5">{event.title}</Typography>
+
+        {canEdit && (
+          <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+            <Button
+              color="error"
+              variant="outlined"
+              startIcon={<DeleteIcon />}
+              onClick={handleDeleteEvent}
+              fullWidth
+            >
+              Delete
+            </Button>
+            <Button
+              variant="outlined"
+              startIcon={<EditIcon />}
+              onClick={() => setEditModalOpen(true)}
+              fullWidth
+            >
+              Edit
+            </Button>
+          </Stack>
+        )}
+
+        {error && <Alert sx={{ mt: 2 }} severity="error">{error}</Alert>}
+        {success && <Alert sx={{ mt: 2 }} severity="success">{success}</Alert>}
+
+        <Typography sx={{ mt: 3 }}>{event.description}</Typography>
+
+       <Grid container spacing={2} sx={{ mt: 3 }}>
+  <Grid size={{ xs: 12, sm: 6 }}>
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+      <LocationOnIcon />
+      <Typography>
+        <strong>Venue:</strong> {event.venue}
+      </Typography>
+    </Box>
+  </Grid>
+
+  <Grid size={{ xs: 12, sm: 6 }}>
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+      <PeopleIcon />
+      <Typography>
+        <strong>Capacity:</strong>{" "}
+        {event.registered_count}/{event.capacity}
+      </Typography>
+    </Box>
+  </Grid>
+
+  <Grid size={{ xs: 12, sm: 6 }}>
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+      <EventIcon />
+      <Typography>
+        <strong>Start:</strong>{" "}
+        {new Date(event.start_time).toLocaleString()}
+      </Typography>
+    </Box>
+  </Grid>
+
+  <Grid size={{ xs: 12, sm: 6 }}>
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+      <EventIcon />
+      <Typography>
+        <strong>End:</strong>{" "}
+        {new Date(event.end_time).toLocaleString()}
+      </Typography>
+    </Box>
+  </Grid>
+</Grid>
+
+
+       
+
+        <Stack spacing={2} sx={{ mt: 4 }}>
+          {!isAdmin &&
+            (!isRegistered ? (
               <Button
-                variant="outlined"
-                color="error"
-                startIcon={<DeleteIcon />}
-                onClick={handleDeleteEvent}
+                variant="contained"
+                onClick={handleRegister}
+                disabled={isFull}
               >
-                Delete Event
+                Register
               </Button>
-              <Button
-                variant="outlined"
-                color="primary"
-                startIcon={<EditIcon />}
-                onClick={() => {
-                  setEventToEdit(event);
-                  setEditModalOpen(true);
-                }}
-              >
-                Edit Event
+            ) : (
+              <Button variant="outlined" color="error" onClick={handleUnregister}>
+                Unregister
               </Button>
-            </Box>
-          )}
-        </Box>
+            ))}
 
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
-            {error}
-          </Alert>
-        )}
-
-        {success && (
-          <Alert
-            severity="success"
-            sx={{ mb: 2 }}
-            onClose={() => setSuccess("")}
-          >
-            {success}
-          </Alert>
-        )}
-
-        <Typography variant="body1" paragraph>
-          {event.description}
-        </Typography>
-
-        <Grid container spacing={2} sx={{ mb: 3 }}>
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
-              <LocationOnIcon sx={{ mr: 1 }} />
-              <Typography variant="body1">
-                <strong>Venue:</strong> {event.venue}
-              </Typography>
-            </Box>
-          </Grid>
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
-              <PeopleIcon sx={{ mr: 1 }} />
-              <Typography variant="body1">
-                <strong>Capacity:</strong> {event.registered_count || 0} /{" "}
-                {event.capacity}
-              </Typography>
-            </Box>
-          </Grid>
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
-              <EventIcon sx={{ mr: 1 }} />
-              <Typography variant="body1">
-                <strong>Start:</strong> {formatDateTime(event.start_time)}
-              </Typography>
-            </Box>
-          </Grid>
-          <Grid size={{ xs: 12, sm: 6 }}>
-            <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
-              <EventIcon sx={{ mr: 1 }} />
-              <Typography variant="body1">
-                <strong>End:</strong> {formatDateTime(event.end_time)}
-              </Typography>
-            </Box>
-          </Grid>
-        </Grid>
-
-        {isFull && !isRegistered && (
-          <Chip label="Event is Full" color="error" sx={{ mb: 2 }} />
-        )}
-
-        {isRegistered && (
-          <Chip label="You are registered" color="success" sx={{ mb: 2 }} />
-        )}
-
-        <Box sx={{ mt: 3, display: "flex", gap: 2 }}>
-          {!isAdmin && (
+          {canEdit && (
             <>
-              {!isRegistered ? (
-                <Button
-                  variant="contained"
-                  onClick={handleRegister}
-                  disabled={isFull}
-                >
-                  Register for Event
-                </Button>
-              ) : (
-                <Button
-                  variant="outlined"
-                  color="error"
-                  onClick={handleUnregister}
-                >
-                  Unregister
-                </Button>
-              )}
+              <Button
+                variant="contained"
+                color="success"
+                onClick={handleExportRegistrations}
+              >
+                Export to Excel
+              </Button>
+
+              <Button variant="contained" onClick={loadRegistrations}>
+                View Registrations
+              </Button>
             </>
           )}
+           {/* 📊 EVENT ANALYTICS */}
+        {/* =======================
+    📊 ANALYTICS SECTION
+======================= */}
+{canEdit && (
+  <Box sx={{ mt: 6 }}>
+    {/* Top Row: Line + Bar */}
+    <Grid container spacing={4}>
+      {/* Registrations Over Time - LEFT */}
+      {timelineData.length > 0 && (
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <Typography variant="h6" gutterBottom>
+            Registrations Over Time
+          </Typography>
 
-          {isAdmin && (
-  <>
-    <Button
-      variant="outlined"
-      onClick={() => setShowRegistrations(true)}
-    >
-      View Registrations ({registrations.length})
-    </Button>
+          <ResponsiveContainer width="100%" height={300}>
+            <LineChart data={timelineData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="date" />
+              <YAxis allowDecimals={false} />
+              <Tooltip />
+              <Line
+                type="monotone"
+                dataKey="count"
+                stroke="#1976d2"
+                strokeWidth={2}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </Grid>
+      )}
 
-   <Button
-  variant="contained"
-  color="success"
-  disabled={registrations.length === 0}
-  onClick={handleExportRegistrations}
->
-  Export to Excel
-</Button>
-  </>
+      {/* Registrations by Year - RIGHT */}
+      {yearData.length > 0 && (
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <Typography variant="h6" gutterBottom>
+            Registrations by Year
+          </Typography>
+
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart
+              data={yearData}
+              margin={{ top: 20, right: 30, left: 20, bottom: 20 }}
+              barCategoryGap="20%"
+              barGap={2}
+            >
+              <XAxis
+                dataKey="year"
+                type="category"
+                tick={{ fontSize: 12 }}
+              />
+              <YAxis allowDecimals={false} />
+              <Tooltip />
+              <Bar
+                dataKey="count"
+                fill="#2e7d32"
+                barSize={45}
+                radius={[6, 6, 0, 0]}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </Grid>
+      )}
+    </Grid>
+
+    {/* Bottom Row: Event Analytics (CENTERED) */}
+    {eventAnalytics.length > 0 && (
+      <Grid
+        container
+        justifyContent="center"
+        sx={{ mt: 6 }}
+      >
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <Typography variant="h6" align="center" gutterBottom>
+            Event Analytics
+          </Typography>
+
+          <ResponsiveContainer width="100%" height={260}>
+            <PieChart>
+              <Pie
+                data={eventAnalytics}
+                dataKey="value"
+                nameKey="name"
+                outerRadius={90}
+                label
+              >
+                <Cell fill="#1976d2" />
+                <Cell fill="#e0e0e0" />
+              </Pie>
+              <Tooltip />
+            </PieChart>
+          </ResponsiveContainer>
+        </Grid>
+      </Grid>
+    )}
+  </Box>
 )}
+
+
 
 
 
@@ -323,35 +468,13 @@ const EventDetails: React.FC = () => {
           <Button variant="outlined" onClick={() => navigate("/events")}>
             Back to Events
           </Button>
-        </Box>
+        </Stack>
       </Paper>
 
-      <CreateEventModal
-        open={editModalOpen}
-        onClose={() => setEditModalOpen(false)}
-        eventToEdit={
-          event
-            ? {
-                id: event.id,
-                title: event.title,
-                description: event.description,
-                venue: event.venue,
-                start_time: event.start_time,
-                end_time: event.end_time,
-                capacity: event.capacity,
-              }
-            : null
-        }
-        onEventUpdated={async () => {
-          setEditModalOpen(false);
-          await fetchEventDetails();
-        }}
-      />
-
+      {/* REGISTRATIONS DIALOG */}
       <Dialog
         open={showRegistrations}
         onClose={() => setShowRegistrations(false)}
-        maxWidth="sm"
         fullWidth
       >
         <DialogTitle>Event Registrations</DialogTitle>
@@ -360,13 +483,11 @@ const EventDetails: React.FC = () => {
             <Typography>No registrations yet</Typography>
           ) : (
             <List>
-              {registrations.map((reg) => (
-                <ListItem key={reg.id}>
+              {registrations.map((r) => (
+                <ListItem key={r.id}>
                   <ListItemText
-                    primary={reg.user?.first_name || reg.user?.email}
-                    secondary={`Registered at: ${new Date(
-                      reg.registered_at
-                    ).toLocaleString()}`}
+                    primary={`${r.user.first_name} ${r.user.last_name}`}
+                    secondary={`${r.user.email}`}
                   />
                 </ListItem>
               ))}
@@ -377,6 +498,13 @@ const EventDetails: React.FC = () => {
           <Button onClick={() => setShowRegistrations(false)}>Close</Button>
         </DialogActions>
       </Dialog>
+
+      <CreateEventModal
+        open={editModalOpen}
+        onClose={() => setEditModalOpen(false)}
+        eventToEdit={event}
+        onEventUpdated={fetchEventDetails}
+      />
     </Container>
   );
 };
